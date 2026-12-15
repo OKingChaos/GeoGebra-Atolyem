@@ -1406,9 +1406,29 @@ async function pagedCanvases(U,footer,scaleFor){
       const el=document.createElement('div');el.className='rep pg';
       el.innerHTML=`<div class="pgin">${p.map(h=>`<div class="blk">${h}</div>`).join('')}</div><div class="ft"><span>${esc(footer)}</span><span>Sayfa ${i+1} / ${pages.length}</span></div>`;
       h2.append(el);await Promise.all([...el.querySelectorAll('img')].map(g=>g.decode?g.decode().catch(()=>{}):0));
-      cvs.push(await html2canvas(el,{scale,backgroundColor:'#fff',logging:false,windowWidth:PG.W}));el.remove()}
+      cvs.push(await rasterEl(el,scale));el.remove()}
     return cvs;
   }finally{h2.remove()}
+}
+/* tarayıcının kendi yerleşimiyle resme çevirme (SVG foreignObject); olmazsa html2canvas */
+function repCss(){let out='';
+  for(const sh of document.styleSheets){let rules;try{rules=sh.cssRules}catch{continue}
+    for(const r of rules){if(r.cssText&&/\.rep\b/.test(r.cssText)&&!r.media)out+=r.cssText+'\n'}}
+  return out}
+async function rasterEl(el,scale){
+  const w=el.offsetWidth,h=el.offsetHeight;
+  try{
+    const xhtml=new XMLSerializer().serializeToString(el);
+    const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject x="0" y="0" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px"><style>${repCss().replace(/</g,'\\3c ')}</style>${xhtml}</div></foreignObject></svg>`;
+    const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await img.decode();
+    const c=document.createElement('canvas');c.width=Math.round(w*scale);c.height=Math.round(h*scale);
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+    x.getImageData(0,0,1,1);  // kirlenmiş (tainted) ise burada hata verir
+    return c;
+  }catch{
+    if(!window.html2canvas)throw new Error('Rapor resme çevrilemedi.');
+    return html2canvas(el,{scale,backgroundColor:'#fff',logging:false,windowWidth:PG.W});
+  }
 }
 function stitchJpg(cvs){
   const w=cvs[0].width,h=cvs.reduce((a,c)=>a+c.height,0),big=document.createElement('canvas');big.width=w;big.height=h;
@@ -2192,7 +2212,7 @@ async function aiAll(){
 const okItems=()=>items.filter(x=>x.d);
 async function exportOne(it,fmt){
   try{
-    if(fmt!=='docx'&&!(window.html2canvas&&window.jspdf))throw new Error('PDF/JPG kütüphaneleri yüklenemedi, sayfayı yenileyin.');
+    if(fmt==='pdf'&&!window.jspdf)throw new Error('PDF/JPG kütüphaneleri yüklenemedi, sayfayı yenileyin.');
     stat('Rapor hazırlanıyor…');
     const blob=fmt==='docx'?await docxBlob(it):fmt==='pdf'?await pdfBlob([it]):await jpgBlob(it);
     await saveFile(bname(it.name)+' analiz raporu.'+fmt,blob);stat('Rapor hazır: '+bname(it.name)+' analiz raporu.'+fmt);
@@ -2202,7 +2222,7 @@ async function exportAll(fmt){
   const list=okItems();if(!list.length)return stat('Rapor için önce bir dosya yükleyin.',true);
   if(list.length===1)return exportOne(list[0],fmt);
   try{
-    if(fmt!=='docx'&&!(window.html2canvas&&window.jspdf))throw new Error('PDF/JPG kütüphaneleri yüklenemedi, sayfayı yenileyin.');
+    if(fmt==='pdf'&&!window.jspdf)throw new Error('PDF/JPG kütüphaneleri yüklenemedi, sayfayı yenileyin.');
     if(fmt==='pdf'){stat('PDF hazırlanıyor…');await saveFile(`GeoGebra analiz raporları ${new Date().toISOString().slice(0,10)}.pdf`,await pdfBlob(list));return}
     const z=new JSZip(),used={};
     for(const [i,it] of list.entries()){stat(`Hazırlanıyor ${i+1} / ${list.length}`);
@@ -2494,7 +2514,7 @@ async function cmpAdd(fs){
 }
 async function cmpExport(r,fmt){
   try{
-    if(fmt!=='docx'&&!(window.html2canvas&&window.jspdf))throw new Error('PDF/JPG kütüphaneleri yüklenemedi, sayfayı yenileyin.');
+    if(fmt==='pdf'&&!window.jspdf)throw new Error('PDF/JPG kütüphaneleri yüklenemedi, sayfayı yenileyin.');
     cst('Rapor hazırlanıyor…');const it=cmpExportItem(r);it.foot='karşılaştırma raporu';
     const blob=fmt==='docx'?await docxBlob(it):fmt==='pdf'?await pdfBlob([it]):await jpgBlob(it);
     const nm=`${bname(r.A.name)} - ${bname(r.B.name)} karşılaştırma raporu.${fmt}`;await saveFile(nm,blob);cst('Rapor hazır: '+nm);

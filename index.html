@@ -538,9 +538,12 @@ const menuEl=document.createElement('div');menuEl.id='menu';menuEl.className='me
 function hideMenu(){try{menuEl.hidePopover()}catch{}menuEl.hidden=true}
 function openMenu(btn,items,ctx){
   menuEl.innerHTML=items.map(i=>i.h?`<h4>${esc(i.h)}</h4>`:`<button type="button" role="menuitem" data-a="${i.a}"${i.x?` data-x="${esc(i.x)}"`:''}>${esc(i.t)}</button>`).join('');
-  menuEl.hidden=false;try{menuEl.showPopover()}catch{}
+  const host=btn.closest('dialog[open]')||document.body;if(menuEl.parentNode!==host)host.append(menuEl);
+  menuEl.hidden=false;try{menuEl.hidePopover();menuEl.showPopover()}catch{}
   const r=btn.getBoundingClientRect(),w=menuEl.offsetWidth,h=menuEl.offsetHeight;
-  menuEl.style.left=Math.max(8,Math.min(r.right-w,innerWidth-w-8))+'px';menuEl.style.top=(r.bottom+6+h>innerHeight-8?Math.max(8,r.top-h-6):r.bottom+6)+'px';
+  const L=Math.max(8,Math.min(r.right-w,innerWidth-w-8)),T=r.bottom+6+h>innerHeight-8?Math.max(8,r.top-h-6):r.bottom+6;
+  menuEl.style.left=L+'px';menuEl.style.top=T+'px';
+  const m=menuEl.getBoundingClientRect();if(Math.abs(m.left-L)>1||Math.abs(m.top-T)>1){menuEl.style.left=(L-(m.left-L))+'px';menuEl.style.top=(T-(m.top-T))+'px'}
   menuEl.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;hideMenu();ACT[b.dataset.a]?.(ctx,b.dataset.x)}}
 document.addEventListener('click',e=>{const b=e.target.closest('.i');if(b){e.preventDefault();e.stopPropagation();const same=tipFor===b;hideTip();if(!same)showTip(b);return}hideTip();if(!e.target.closest('#menu'))hideMenu()},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){hideTip();hideMenu()}});
@@ -1196,13 +1199,17 @@ ACT.clear=()=>{
 };
 
 /* ---------- dışa aktarma ---------- */
+function dmsg(t,bad){status(t,bad);const d=document.querySelector('dialog[open]');if(!d)return;let p=d.querySelector('#dlgMsg');if(!p){p=document.createElement('p');p.id='dlgMsg';p.className='small';p.setAttribute('role','status');d.append(p)}p.textContent=t;p.style.color=bad?'var(--bad,#c62828)':'var(--ink)'}
 async function saveFile(filename,blob){
   filename=filename.replace(/[^\p{L}\p{N} ._-]+/gu,' ').trim();
   try{
-    if(downloads)await downloads.save({filename,data:blob});
-    else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;a.click()}
-    status('Dosya hazır: '+filename);
-  }catch(e){status(e?.code==='user_declined'||e?.code==='declined'?'İndirme iptal edildi.':'İndirilemedi, tekrar deneyin.',true)}
+    let note='';
+    if(downloads){
+      if(/\.ggb$/i.test(filename)){const z=new JSZip();z.file(filename,blob);blob=await z.generateAsync({type:'blob'});filename=filename.replace(/\.ggb$/i,'')+'.zip';note=' GeoGebra dosyası zipin içinde: zipi açınca .ggb dosyasını bulursunuz.'}
+      await downloads.save({filename,data:blob});
+    }else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;a.click()}
+    dmsg('Dosya hazır: '+filename+'.'+note);
+  }catch(e){dmsg(e?.code==='user_declined'||e?.code==='declined'?'İndirme iptal edildi.':'İndirilemedi'+(e?.code?' ('+e.code+')':'')+', tekrar deneyin.',true)}
 }
 const cell=v=>typeof v==='string'&&/^[=+\-@]/.test(v)?"'"+v:v;
 async function buildXlsx(){
@@ -1754,10 +1761,15 @@ function ctx(q,R,col,view){
     if(q>=2&&o.layer)s+=`<layer val="${o.layer}"/>`;
     if(q>=1&&o.thick)s+=`<lineStyle thickness="${o.thick}" type="0" typeHidden="1"/>`;
     if(q>=1&&o.cap)s+=`<caption val="${ea(o.cap)}"/>`;return s};
+  K.V=(cx,cy,w)=>{view.cx=cx;view.cy=cy;view.w=w};K.ri=(a,b)=>Math.round(r(a,b));
   K.cmd=(n,ins,outs)=>K.xml.push(`<command name="${n}"><input ${ins.map((v,i)=>`a${i}="${ea(v)}"`).join(' ')}/><output ${outs.map((v,i)=>`a${i}="${ea(v)}"`).join(' ')}/></command>`);
   K.el=(t,l,inner)=>K.xml.push(`<element type="${t}" label="${ea(l)}">${inner}</element>`);
   K.exp=(l,e)=>K.xml.push(`<expression label="${ea(l)}" exp="${ea(e)}"/>`);
   const cf=(x,y)=>`<coords x="${f2(x)}" y="${f2(y)}" z="1"/>`;
+  K.EP=(n,e,x,y,o={})=>{x=f2(x);y=f2(y);K.exp(n,e);K.el('point',n,deco(o)+cf(x,y)+`<pointSize val="${q>=1?4:3}"/><pointStyle val="0"/>`);if(!o.hide)K.sc.push({t:'p',x,y,l:n});return {n,x,y}};
+  K.DN=(n,e,v)=>{K.exp(n,e);K.el('numeric',n,`<value val="${f2(v)}"/>`)};
+  K.PolyX=(n,ex,pts,o={})=>{K.cmd('Polygon',ex,[n]);K.el('polygon',n,deco({fill:.15,thick:3,lab:false,...o}));K.sc.push({t:'poly',p:pts,c:o.c,fill:true})};
+  K.SE=(n,e1,e2,p1,p2,o={})=>{K.cmd('Segment',[e1,e2],[n]);K.el('segment',n,deco({thick:5,...o})+`<coords x="${f2(p1[1]-p2[1])}" y="${f2(p2[0]-p1[0])}" z="${f2(p1[0]*p2[1]-p2[0]*p1[1])}"/>`);K.sc.push({t:'s',a:p1,b:p2,c:o.c})};
   K.P=(n,x,y,o={})=>{x=f2(x);y=f2(y);K.el('point',n,deco(o)+cf(x,y)+`<pointSize val="${q>=1?4:3}"/><pointStyle val="0"/>`);if(!o.hide)K.sc.push({t:'p',x,y,l:n});return {n,x,y}};
   K.DP=(n,cmd,ins,x,y,o={})=>{if(q===0&&R()<.45)return K.P(n,x,y,o);x=f2(x);y=f2(y);K.cmd(cmd,ins,[n]);K.el('point',n,deco(o)+cf(x,y)+`<pointSize val="${q>=1?4:3}"/><pointStyle val="0"/>`);if(!o.hide)K.sc.push({t:'p',x,y,l:n});return {n,x,y}};
   K.S=(n,A,B,o={})=>{K.cmd('Segment',[A.n,B.n],[n]);K.el('segment',n,deco({thick:3,...o})+`<coords x="${f2(A.y-B.y)}" y="${f2(B.x-A.x)}" z="${f2(A.x*B.y-B.x*A.y)}"/>`);if(!o.hide)K.sc.push({t:'s',a:[A.x,A.y],b:[B.x,B.y],c:o.c});return n};
@@ -1773,99 +1785,149 @@ function ctx(q,R,col,view){
   let tx=0;K.T=(t,dyn)=>{if(q<1&&!dyn)return;const l='metin'+(++tx);K.exp(l,dyn||('"'+t+'"'));K.el('text',l,`<show object="true" label="false"/><startPoint x="${f2(view.cx-view.w/2+.4)}" y="${f2(view.cy+view.w/3*.62-(tx-1)*view.w*.045)}" z="1"/>`)};
   return K;
 }
-/* her biri {başlık,çizim} döndürür; K: bağlam, ve ... geometri hesapları */
+const ang=(P,Q,R)=>{const a=(Math.atan2(R.y-Q.y,R.x-Q.x)-Math.atan2(P.y-Q.y,P.x-Q.x))/D2R;return((a%360)+360)%360};
 const B=[
-function(K){const r=K.r,A=K.P('A',r(-6,-3),r(-3,0)),Bp=K.P('B',r(3,6),r(-3,0)),C=K.P('C',r(-2,2),r(3,6));
-  K.Poly('t',[A,Bp,C],['c','a','b']);const Ma=K.DP('M_a','Midpoint',['B','C'],...mid(Bp,C),{cap:'BC orta noktası'}),Mb=K.DP('M_b','Midpoint',['C','A'],...mid(C,A)),Mc=K.DP('M_c','Midpoint',['A','B'],...mid(A,Bp));
-  K.S('m_a',A,Ma,{c:[198,40,40]});K.S('m_b',Bp,Mb,{c:[198,40,40]});K.S('m_c',C,Mc,{c:[198,40,40]});
-  const G={x:(A.x+Bp.x+C.x)/3,y:(A.y+Bp.y+C.y)/3};K.DP('G','Intersect',['m_a','m_b'],G.x,G.y,{c:[0,0,0],cap:'Ağırlık merkezi'});
-  if(K.q>=2){K.N('d_1','Distance',['A','G'],dist(A,G));K.N('d_2','Distance',['G','M_a'],dist(G,{x:Ma.x,y:Ma.y}));}
-  K.T('Kenarortaylar tek noktada kesişir ve köşeden 2:1 oranında bölünür.');if(K.q>=2)K.T('',`"|AG| / |GM_a| = " + d_1 / d_2`);
-  return 'Üçgende kenarortaylar ve ağırlık merkezi'},
-function(K){const r=K.r,A=K.P('A',r(-5,-3),r(-3,-1)),Bp=K.P('B',r(3,5),r(-2,0)),C=K.P('C',r(-1,2),r(3,5));
-  K.Poly('t',[A,Bp,C],['c','a','b']);const O=cc(A,Bp,C),R0=dist(O,A);
-  K.L('pb_1','PerpendicularBisector',['A','B'],mid(A,Bp),[mid(A,Bp)[0]-(Bp.y-A.y),mid(A,Bp)[1]+(Bp.x-A.x)],{c:[46,125,50],dash:1});
-  K.L('pb_2','PerpendicularBisector',['B','C'],mid(Bp,C),[mid(Bp,C)[0]-(C.y-Bp.y),mid(Bp,C)[1]+(C.x-Bp.x)],{c:[46,125,50],dash:1});
-  K.DP('O','Intersect',['pb_1','pb_2'],O.x,O.y,{c:[198,40,40],cap:'Çevrel çemberin merkezi'});K.C('k','Circle',['O','A'],O.x,O.y,R0,{c:[21,101,192]});
-  K.T('Kenar orta dikmelerinin kesişimi çevrel çemberin merkezidir.');if(K.q>=2){K.N('R','Distance',['O','A'],R0);K.T('',`"R = " + R`)}
-  return 'Çevrel çember ve kenar orta dikmeleri'},
-function(K){const r=K.r,A=K.P('A',r(-5,-3),r(-3,-1)),Bp=K.P('B',r(3,5),r(-2,0)),C=K.P('C',r(-1,2),r(3,5));
-  K.Poly('t',[A,Bp,C],['c','a','b']);const O=cc(A,Bp,C),G={x:(A.x+Bp.x+C.x)/3,y:(A.y+Bp.y+C.y)/3},H={x:A.x+Bp.x+C.x-2*O.x,y:A.y+Bp.y+C.y-2*O.y};
-  const pl=(P,Q,Rr)=>[[P.x,P.y],[P.x-(Rr.y-Q.y),P.y+(Rr.x-Q.x)]];
-  const a1=pl(A,Bp,C),b1=pl(Bp,A,C);K.L('h_a','PerpendicularLine',['A','a'],...a1,{c:[239,108,0],dash:1});K.L('h_b','PerpendicularLine',['B','b'],...b1,{c:[239,108,0],dash:1});
-  K.DP('H','Intersect',['h_a','h_b'],H.x,H.y,{c:[198,40,40],cap:'Diklik merkezi'});
-  K.C('k','Circle',['A','B','C'],O.x,O.y,dist(O,A),{c:[21,101,192],hide:K.q<1});K.DP('O','Center',['k'],O.x,O.y,{cap:'Çevrel merkez'});K.DP('G','Centroid',['t'],G.x,G.y,{cap:'Ağırlık merkezi'});
-  K.L('e','Line',['O','H'],[O.x,O.y],[H.x,H.y],{c:[106,27,154],cap:'Euler doğrusu'});K.T('O, G ve H noktaları Euler doğrusu üzerindedir.');
-  return 'Euler doğrusu: O, G ve H doğrusallığı'},
-function(K){const r=K.r,A=K.P('A',r(-6,-4),r(-1,1)),Bp=K.P('B',r(-3,-1),r(-1,1)),C=K.P('C',r(-5,-3),r(1.5,3));K.Poly('t',[A,Bp,C],['c','a','b'],{c:[21,101,192]});
-  const ux=r(5,8),uy=r(-2,2),U=K.P('P',r(0,1),r(-4,-3),{hide:K.q<1}),Q=K.P('Q',U.x+ux,U.y+uy,{hide:K.q<1});K.cmd('Vector',['P','Q'],['u']);K.el('vector','u',`<show object="true" label="true"/><coords x="${ux}" y="${uy}" z="0"/>`);K.sc.push({t:'s',a:[U.x,U.y],b:[Q.x,Q.y],c:[198,40,40]});
-  const P2=[A,Bp,C].map((p,i)=>K.DP(['A\'','B\'','C\''][i],'Translate',[p.n,'u'],p.x+ux,p.y+uy));K.Poly('t_1',P2,['c_1','a_1','b_1'],{c:[198,40,40]});
-  const al=Math.round(r(30,150)),R0=K.P('R',r(1,3),r(-4,-2));K.Num('α',al,0,360,{cap:'Dönme açısı'});
-  const rot=p=>{const dx=p.x-R0.x,dy=p.y-R0.y,c=Math.cos(al*D2R),s=Math.sin(al*D2R);return {x:R0.x+dx*c-dy*s,y:R0.y+dx*s+dy*c}};
-  const P3=[A,Bp,C].map((p,i)=>{const z=rot(p);return K.DP(['A_r','B_r','C_r'][i],'Rotate',[p.n,'α','R'],z.x,z.y)});K.Poly('t_2',P3,['c_2','a_2','b_2'],{c:[46,125,50]});
-  K.T('Mavi: asıl şekil. Kırmızı: öteleme. Yeşil: R noktası etrafında dönme.');return 'Öteleme ve dönme dönüşümleri'},
-function(K){const r=K.r,k=r(0.5,2.5),O=K.P('O',0,0,{c:[0,0,0]}),pts=[[1,1],[3,1.2],[3.4,3],[1.2,2.8]].map((p,i)=>K.P('ABCD'[i],p[0]+r(-.3,.3),p[1]+r(-.3,.3)));
-  K.Poly('t',pts,['a','b','c','d'],{c:[21,101,192]});K.Num('k',k,0.2,3,{cap:'Oran'});
-  const P2=pts.map((p,i)=>K.DP('ABCD'[i]+'\'','Dilate',[p.n,'k','O'],p.x*k,p.y*k));K.Poly('t_1',P2,['a_1','b_1','c_1','d_1'],{c:[198,40,40]});
-  if(K.q>=2){const ar=p=>Math.abs(p.reduce((s,q,i)=>{const w=p[(i+1)%p.length];return s+q.x*w.y-w.x*q.y},0))/2;K.N('s_1','Area',['t'],ar(pts));K.N('s_2','Area',['t_1'],ar(P2));K.T('',`"Alan oranı = " + s_2 / s_1 + "  (k² = " + k^2 + ")"`)}
-  K.T('Benzerlik oranı k ise alanlar oranı k² olur.');return 'Homoteti (benzerlik dönüşümü) ve alan oranı'},
-function(K){const r=K.r,a=r(.04,.12),b=r(-.5,.4),c=r(-1.2,0.4),x0=r(-2,2),f=x=>a*x*x*x+b*x*x+c*x,fp=x=>3*a*x*x+2*b*x+c;
-  K.F('f',`${a}x^3 + ${b}x^2 + ${c}x`,f,{c:[21,101,192],x0:-6,x1:6});K.DP('A','Point',['f'],x0,f(x0),{c:[198,40,40],cap:'Teğet noktası'});
-  const m=fp(x0);K.L('t','Tangent',['A','f'],[x0,f(x0)],[x0+1,f(x0)+m],{c:[198,40,40]});K.N('m','Slope',['t'],m);K.T('Teğetin eğimi, türevin o noktadaki değerine eşittir.');if(K.q>=2)K.T('',`"f'(x_A) = " + m`);
-  return 'Teğet doğrusu ve türev'},
-function(K){const r=K.r,a=r(.8,2),b=r(2.5,4),p=0,q2=r(4,7),f=x=>a*Math.sin(x)+b,n=Math.round(r(6,24));
-  K.F('f',`${a} sin(x) + ${b}`,f,{c:[21,101,192],x0:-.5,x1:8});K.Num('n',n,2,50,{cap:'Dilim sayısı'});
-  let lo=0,up=0,w=(q2-p)/n;for(let i=0;i<n;i++){const x=p+i*w,m1=Math.min(f(x),f(x+w)),m2=Math.max(f(x),f(x+w));lo+=m1*w;up+=m2*w;K.sc.push({t:'poly',p:[[x,0],[x+w,0],[x+w,m1],[x,m1]],c:[198,40,40],fill:true,thin:true})}
-  K.cmd('LowerSum',['f',p,q2,'n'],['ls']);K.el('numeric','ls',`<value val="${f2(lo)}"/>`);K.cmd('UpperSum',['f',p,q2,'n'],['us']);K.el('numeric','us',`<value val="${f2(up)}"/>`);
-  const I=a*(Math.cos(p)-Math.cos(q2))+b*(q2-p);K.cmd('Integral',['f',p,q2],['I']);K.el('numeric','I',`<value val="${f2(I)}"/>`);K.T('Alt toplam ≤ integral ≤ üst toplam. n büyüdükçe fark küçülür.');return 'Riemann toplamı ve belirli integral'},
-function(K){const r=K.r,p=r(1,2.2),x0=r(-3.5,3.5),F=K.P('F',0,p,{c:[198,40,40],cap:'Odak'});K.P('D_1',-6,-p,{hide:true});K.P('D_2',6,-p,{hide:true});K.L('d','Line',['D_1','D_2'],[-6,-p],[6,-p],{c:[46,125,50],cap:'Doğrultman'});
-  K.Conic('par','Parabola',['F','d'],[1,0,0,0,0,-2*p],t=>[t,t*t/(4*p)],-7,7,{c:[21,101,192]});const P={x:x0,y:x0*x0/(4*p)};K.DP('P','Point',['par'],P.x,P.y,{cap:'Parabol üzerinde nokta'});
-  const Q={n:'Q',x:P.x,y:-p};K.DP('Q','ClosestPoint',['d','P'],Q.x,Q.y);K.S('s_1',P,F,{c:[198,40,40]});K.S('s_2',P,Q,{c:[46,125,50]});
-  if(K.q>=2){K.N('PF','Distance',['P','F'],dist(P,{x:0,y:p}));K.N('PQ','Distance',['P','Q'],P.y+p);K.T('',`"|PF| = " + PF + ",  |PQ| = " + PQ`)}K.T('Parabol, odağa ve doğrultmana eşit uzaklıktaki noktaların kümesidir.');return 'Parabolün odak-doğrultman tanımı'},
-function(K){const r=K.r,c=r(2,3.5),a=r(c+.6,c+2.2),b=Math.sqrt(a*a-c*c),th=r(.3,2.6),P={x:a*Math.cos(th),y:b*Math.sin(th)},F1=K.P('F_1',-c,0,{c:[198,40,40]}),F2=K.P('F_2',c,0,{c:[198,40,40]});
-  K.P('P',P.x,P.y,{cap:'Elips üzerinde nokta'});K.Conic('e','Ellipse',['F_1','F_2','P'],[1/(a*a),1/(b*b),-1,0,0,0],t=>[a*Math.cos(t),b*Math.sin(t)],0,6.2832,{c:[21,101,192]});
-  K.S('s_1',F1,{n:'P',...P},{c:[46,125,50]});K.S('s_2',F2,{n:'P',...P},{c:[46,125,50]});K.N('d_1','Distance',['F_1','P'],dist(F1,P));K.N('d_2','Distance',['F_2','P'],dist(F2,P));K.T('Elips üzerindeki her noktada odaklara uzaklıkların toplamı sabittir (2a).');K.T('',`"d_1 + d_2 = " + (d_1 + d_2)`);return 'Elipsin odak tanımı'},
-function(K){const r=K.r,c=r(2.5,4),a=r(1,c-.6),b=Math.sqrt(c*c-a*a),u=r(.4,1.5),P={x:a*Math.cosh(u),y:b*Math.sinh(u)},F1=K.P('F_1',-c,0,{c:[198,40,40]}),F2=K.P('F_2',c,0,{c:[198,40,40]});
-  K.P('P',P.x,P.y);K.Conic('h','Hyperbola',['F_1','F_2','P'],[1/(a*a),-1/(b*b),-1,0,0,0],t=>[a*Math.cosh(t),b*Math.sinh(t)],-2.2,2.2,{c:[21,101,192]});K.sc.push({t:'k',fn:t=>[-a*Math.cosh(t),b*Math.sinh(t)],u0:-2.2,u1:2.2,c:K.col});
-  K.S('s_1',F1,{n:'P',...P},{c:[46,125,50]});K.S('s_2',F2,{n:'P',...P},{c:[46,125,50]});K.N('d_1','Distance',['F_1','P'],dist(F1,P));K.N('d_2','Distance',['F_2','P'],dist(F2,P));K.T('Hiperbolde odaklara uzaklıkların farkının mutlak değeri sabittir (2a).');K.T('',`"|d_1 − d_2| = " + abs(d_1 - d_2)`);return 'Hiperbolün odak tanımı'},
-function(K){const r=K.r,R0=r(2.2,3.2),t=[r(.2,1),r(1.5,2.4),r(3.2,4.6),r(5,6)],O=K.P('O',0,0,{c:[0,0,0]}),pt=a=>({x:R0*Math.cos(a),y:R0*Math.sin(a)});
-  const A=pt(t[0]);K.P('A',A.x,A.y);K.C('k','Circle',['O','A'],0,0,R0,{c:[21,101,192]});const Bp=pt(t[1]),C=pt(t[2]),Dd=pt(t[3]);K.P('B',Bp.x,Bp.y);K.P('C',C.x,C.y);K.P('D',Dd.x,Dd.y,{cap:'Çevre açının köşesi'});
-  const o=(n,p)=>({n,...p});K.S('s_1',o('O',{x:0,y:0}),o('B',Bp),{c:[198,40,40]});K.S('s_2',o('O',{x:0,y:0}),o('C',C),{c:[198,40,40]});K.S('s_3',o('D',Dd),o('B',Bp),{c:[46,125,50]});K.S('s_4',o('D',Dd),o('C',C),{c:[46,125,50]});
-  let ca=(t[2]-t[1])/D2R,ia=ca/2;K.Ang('α',['B','O','C'],ca);K.Ang('β',['B','D','C'],ia);K.T('Aynı yayı gören merkez açı, çevre açının iki katıdır.');if(K.q>=2)K.T('',`"α = " + α + ",  β = " + β`);return 'Merkez açı ve çevre açı'},
-function(K){const r=K.r,R0=r(2.5,3.5),th=r(.5,2.6),A=K.P('A',-R0,0),Bp=K.P('B',R0,0),M=K.DP('M','Midpoint',['A','B'],0,0,{cap:'Merkez'});K.C('c','Semicircle',['A','B'],0,0,R0,{c:[21,101,192]});
-  const P={x:R0*Math.cos(th),y:R0*Math.sin(th)};K.DP('P','Point',['c'],P.x,P.y,{c:[198,40,40],cap:'Yarım çember üzerinde nokta'});K.Poly('t',[A,{n:'P',...P},Bp],['a','b','c_1'],{c:[46,125,50]});
-  K.Ang('γ',['A','P','B'],90);K.T('Çapı gören çevre açı 90°dir (Thales teoremi).');return 'Thales teoremi'},
-function(K){const r=K.r,t=Math.round(r(25,155)),a=t*D2R,P={x:Math.cos(a),y:Math.sin(a)};K.P('O',0,0,{c:[0,0,0]});K.C('k','Circle',['O',1],0,0,1,{c:[21,101,192]});K.P('P_x',P.x,0,{c:[198,40,40]});K.Num('t',t,0,360,{cap:'Açı (derece)'});K.exp('P','(cos(t°), sin(t°))');K.el('point','P',`<show object="true" label="true"/>`+`<coords x="${f2(P.x)}" y="${f2(P.y)}" z="1"/>`);K.sc.push({t:'p',x:P.x,y:P.y,l:'P'});
-  K.S('s_x',{n:'O',x:0,y:0},{n:'P_x',x:P.x,y:0},{c:[198,40,40]});K.S('s_y',{n:'P_x',x:P.x,y:0},{n:'P',...P},{c:[46,125,50]});
-  K.F('g','If(x ≥ 1.3, sin(x))',x=>Math.sin(x),{c:[106,27,154],x0:1.3,x1:8});K.T('Birim çemberde P noktasının dikey bileşeni sin t, yataydaki bileşeni cos t değeridir.');if(K.q>=2)K.T('',`"sin t = " + sin(t°) + ",  cos t = " + cos(t°)`);return 'Birim çember ve sinüs fonksiyonu'},
-function(K){const r=K.r,a=r(.8,2.5),b=Math.round(r(10,30))/10,c=r(-2,2),d=r(-1,1.5);K.Num('a',a,-3,3,{cap:'Genlik'});K.Num('b',b,0.2,4,{cap:'Frekans'});K.Num('c',c,-3,3,{cap:'Faz'});K.Num('d',d,-3,3,{cap:'Düşey öteleme'});
-  K.F('f',`a sin(b x + c) + d`.replace('a sin','a*sin'),x=>a*Math.sin(b*x+c)+d,{c:[21,101,192],x0:-7,x1:9});K.F('g',`sin(x)`,x=>Math.sin(x),{c:[150,150,150],x0:-7,x1:9,lab:false});
-  K.T(`Periyot = 2π / b = ${f2(2*Math.PI/b)}   Genlik = |a| = ${Math.abs(a)}`);return 'Sinüs fonksiyonunun parametreleri'},
-function(K){const r=K.r,O=K.P('O',0,0,{c:[0,0,0]}),ux=r(1,4),uy=r(.5,3),vx=r(-3,0),vy=r(1,4);const U=K.P('U',ux,uy,{hide:K.q<1}),V=K.P('V',vx,vy,{hide:K.q<1});
-  K.cmd('Vector',['O','U'],['u']);K.el('vector','u',`<show object="true" label="true"/><coords x="${ux}" y="${uy}" z="0"/>`);K.sc.push({t:'s',a:[0,0],b:[ux,uy],c:[198,40,40]});
-  K.cmd('Vector',['O','V'],['v']);K.el('vector','v',`<show object="true" label="true"/><coords x="${vx}" y="${vy}" z="0"/>`);K.sc.push({t:'s',a:[0,0],b:[vx,vy],c:[46,125,50]});
-  K.exp('W','U + v');K.el('point','W',`<show object="true" label="true"/><coords x="${f2(ux+vx)}" y="${f2(uy+vy)}" z="1"/>`);K.sc.push({t:'p',x:ux+vx,y:uy+vy,l:'W'});
-  K.Poly('q',[{n:'O',x:0,y:0},{n:'U',x:ux,y:uy},{n:'W',x:ux+vx,y:uy+vy},{n:'V',x:vx,y:vy}],['a','b','c','d'],{c:[21,101,192]});K.exp('w','u + v');K.el('vector','w',`<show object="true" label="true"/><coords x="${f2(ux+vx)}" y="${f2(uy+vy)}" z="0"/>`);
-  K.T('Paralelkenar kuralı: u + v vektörü, paralelkenarın köşegenidir.');return 'Vektörlerin toplamı: paralelkenar kuralı'},
-function(K){const r=K.r,a=Math.round(r(1,5)),b=Math.round(r(2,6)),dl=r(0,1.5);K.Num('δ',dl,0,3.14,{cap:'Faz farkı'});
-  K.cmd('Curve',[`sin(${a} t)`,`sin(${b} t + δ)`,'t',0,'2π'],['c']);K.el('curvecartesian','c',`<show object="true" label="true"/>`+(K.q>=1?`<objColor r="${K.col[0]}" g="${K.col[1]}" b="${K.col[2]}" alpha="0"/><lineStyle thickness="4" type="0" typeHidden="1"/>`:''));
-  K.sc.push({t:'k',fn:t=>[3*Math.sin(a*t),3*Math.sin(b*t+dl)],u0:0,u1:6.2832,c:K.col});K.T(`Lissajous eğrisi: x = sin(${a}t), y = sin(${b}t + δ)`);return 'Parametrik eğri: Lissajous'},
-function(K){const r=K.r,k=r(2,9),x0=r(2.5,5),f=x=>x*x-k,fp=x=>2*x;K.F('f',`x^2 - ${k}`,f,{c:[21,101,192],x0:-4,x1:6});let x=x0;const xs=[x0];for(let i=0;i<3;i++){x=x-f(x)/fp(x);xs.push(x)}
-  xs.slice(0,3).forEach((v,i)=>{K.P('X_'+i,v,0,{c:[198,40,40]});K.sc.push({t:'s',a:[v,0],b:[v,f(v)],c:[150,150,150]});const m=fp(v);K.L('t_'+i,'Tangent',[`(${f2(v)}, f(${f2(v)}))`,'f'],[v,f(v)],[v+1,f(v)+m],{c:[46,125,50],dash:1})});
-  K.T(`Newton yöntemi: x_(n+1) = x_n − f(x_n)/f'(x_n).  √${k} ≈ ${f2(Math.sqrt(k))}`);if(K.q>=2)K.T(`Yaklaşım x₃ = ${f2(xs[3])}`);return 'Newton-Raphson yöntemi'},
-function(K){const r=K.r,r1=r(-4,-2.5),r2=r(-1,.5),r3=r(2,4),s=r(.15,.4),f=x=>s*(x-r1)*(x-r2)*(x-r3),e1=r1+r2+r3,e2=r1*r2+r1*r3+r2*r3,e3=r1*r2*r3;
-  K.F('f',`${f2(s)}x^3 + ${f2(-s*e1)}x^2 + ${f2(s*e2)}x + ${f2(-s*e3)}`,f,{c:[21,101,192],x0:-6,x1:6});[r1,r2,r3].forEach((v,i)=>K.DP('Z_'+(i+1),'Root',['f',f2(v)],v,0,{c:[198,40,40]}));
-  const d=Math.sqrt(e1*e1-3*e2),xa=(e1-d)/3,xb=(e1+d)/3;K.DP('E_1','Extremum',['f',f2(xa-1),f2(xa+1)],xa,f(xa),{c:[46,125,50],cap:'Yerel maksimum/minimum'});K.DP('E_2','Extremum',['f',f2(xb-1),f2(xb+1)],xb,f(xb),{c:[46,125,50]});
-  K.T('Kırmızı: kökler (f(x)=0).  Yeşil: yerel ekstremum noktaları (f′(x)=0).');return 'Polinom fonksiyonun kökleri ve ekstremumları'},
-function(K){const r=K.r,A=K.P('A',r(-5,-3),r(-3,-1)),Bp=K.P('B',r(3,5),r(-3,-1)),C=K.P('C',r(2,5),r(2,4)),D=K.P('D',r(-5,-2),r(1.5,4));K.Poly('q',[A,Bp,C,D],['a','b','c','d'],{c:[21,101,192]});
-  const E=K.DP('E','Midpoint',['A','B'],...mid(A,Bp)),F=K.DP('F','Midpoint',['B','C'],...mid(Bp,C)),G=K.DP('G','Midpoint',['C','D'],...mid(C,D)),H=K.DP('H','Midpoint',['D','A'],...mid(D,A));
-  K.Poly('p',[E,F,G,H],['e','f','g','h'],{c:[198,40,40]});if(K.q>=2){const ar=p=>Math.abs(p.reduce((s,q,i)=>{const w=p[(i+1)%p.length];return s+q.x*w.y-w.x*q.y},0))/2;K.N('s_1','Area',['q'],ar([A,Bp,C,D]));K.N('s_2','Area',['p'],ar([E,F,G,H]));K.T('',`"Alan oranı = " + s_2 / s_1`)}
-  K.T('Herhangi bir dörtgenin kenar orta noktaları bir paralelkenar oluşturur (Varignon).');return 'Varignon paralelkenarı'},
-function(K){const r=K.r,n=Math.round(r(3,11)),s=r(1.3,2),A=K.P('A',-s/2,-s/2),Bp=K.P('B',s/2,-s/2),pts=[[-s/2,-s/2],[s/2,-s/2]];K.Num('n',n,3,12,{cap:'Kenar sayısı'});
-  const R0=s/(2*Math.sin(Math.PI/n));let ang=-Math.PI/2-Math.PI/n,cx=0,cy=-s/2+R0*Math.cos(Math.PI/n)*0+(-s/2)*0;const P=[[-s/2,-s/2]],step=2*Math.PI/n;let x=-s/2,y=-s/2,dir=0;const vs=[[x,y]];for(let i=0;i<n-1;i++){x+=s*Math.cos(dir);y+=s*Math.sin(dir);dir+=step;vs.push([x,y])}
-  K.cmd('RegularPolygon',['A','B','n'],['poly',...vs.slice(2).map((_,i)=>'V_'+(i+1)),...vs.map((_,i)=>'s_'+(i+1))]);K.el('polygon','poly',`<show object="true" label="false"/>`+(K.q>=1?`<objColor r="${K.col[0]}" g="${K.col[1]}" b="${K.col[2]}" alpha="0.15"/>`:''));
-  K.sc.push({t:'poly',p:vs,c:K.col,fill:true});vs.slice(2).forEach((v,i)=>K.sc.push({t:'p',x:v[0],y:v[1],l:'V_'+(i+1)}));K.T('',`"İç açı = " + (n - 2) 180° / n + ",  iç açılar toplamı = " + (n - 2) 180°`);K.T(`Düzgün ${n}-gen: bir iç açı ${f2((n-2)*180/n)}°`);return 'Düzgün çokgenler ve iç açılar'}
+function(K){K.V(0,1.5,14);const r=K.ri,A=K.P('A',r(-5,-3),r(-2,0)),Bp=K.P('B',r(3,5),r(-2,0)),C=K.P('C',r(-2,2),r(3,5));K.Poly('t',[A,Bp,C],['c','a','b'],{c:[21,101,192]});
+  K.Ang('α',['B','A','C'],ang(Bp,A,C));K.Ang('β',['C','B','A'],ang(C,Bp,A));K.Ang('γ',['A','C','B'],ang(A,C,Bp));
+  K.T('Köşeleri sürükleyin. Açıların toplamına bakın.');K.T('',`"α + β + γ = " + (α + β + γ)`);return 'Üçgenin iç açıları toplamı'},
+function(K){K.V(1,1.5,16);const r=K.ri,A=K.P('A',r(-5,-3),r(-2,0)),Bp=K.P('B',r(2,4),r(-2,0)),C=K.P('C',r(-2,2),r(3,5)),Dd=K.P('D',Bp.x+4,Bp.y,{c:[120,120,120]});
+  K.Poly('t',[A,Bp,C],['c','a','b'],{c:[21,101,192]});K.S('e',Bp,Dd,{c:[120,120,120]});K.Ang('α',['B','A','C'],ang(Bp,A,C));K.Ang('γ',['A','C','B'],ang(A,C,Bp));K.Ang('δ',['D','B','C'],ang(Dd,Bp,C));
+  K.T('C noktasını sürükleyin. Dış açı δ ile α ve γ arasındaki ilişkiyi bulun.');K.T('',`"δ = " + δ + "     α + γ = " + (α + γ)`);return 'Üçgende dış açı'},
+function(K){K.V(3,2,14);const r=K.ri,b=r(4,7),h=r(2,4),s=r(-2,3);K.Num('b',b,1,9,{cap:'Taban'});K.Num('h',h,1,6,{cap:'Yükseklik'});K.Num('s',s,-4,4,{cap:'Kayma'});
+  const A=K.P('A',0,0),Bp=K.EP('B','(b, 0)',b,0),C=K.EP('C','(b + s, h)',b+s,h),Dd=K.EP('D','(s, h)',s,h),E=K.EP('E','(s, 0)',s,0,{c:[120,120,120]});
+  K.Poly('p',[A,Bp,C,Dd],['a','c','e','f'],{c:[21,101,192]});K.S('yuk',Dd,E,{c:[198,40,40]});K.DN('alan','b h',b*h);
+  K.T('b, h ve s sürgülerini değiştirin. Alan neye bağlı?');K.T('',`"Alan = taban × yükseklik = " + b + " × " + h + " = " + alan`);return 'Paralelkenarın alanı'},
+function(K){K.V(3,2,14);const r=K.ri,b=r(5,8),h=r(2,4),k=r(0,b);K.Num('b',b,1,9,{cap:'Taban'});K.Num('h',h,1,6,{cap:'Yükseklik'});K.Num('k',k,0,9,{cap:'C konumu'});
+  const A=K.P('A',0,0),Bp=K.EP('B','(b, 0)',b,0),C=K.EP('C','(k, h)',k,h),F=K.EP('F','(k, 0)',k,0,{c:[120,120,120]});K.PolyX('dikd',['(0, 0)','(b, 0)','(b, h)','(0, h)'],[[0,0],[b,0],[b,h],[0,h]],{c:[150,150,150],fill:.05});
+  K.Poly('t',[A,Bp,C],['c','a','b_1'],{c:[21,101,192]});K.S('yuk',C,F,{c:[198,40,40]});K.DN('alan','b h / 2',b*h/2);
+  K.T('C noktasının yatay konumunu (k) değiştirin. Üçgenin alanı değişiyor mu?');K.T('',`"Alan = taban × yükseklik ÷ 2 = " + alan`);return 'Üçgenin alanı'},
+function(K){K.V(4,2.5,14);const r=K.ri,a=r(3,8),b=r(2,5);K.Num('a',a,1,9,{cap:'Uzun kenar'});K.Num('b',b,1,6,{cap:'Kısa kenar'});
+  K.PolyX('d',['(0, 0)','(a, 0)','(a, b)','(0, b)'],[[0,0],[a,0],[a,b],[0,b]],{c:[21,101,192]});K.DN('cevre','2 (a + b)',2*(a+b));K.DN('alan','a b',a*b);
+  K.T('a ve b sürgülerini değiştirin. Çevre ve alan nasıl değişiyor?');K.T('',`"Çevre = " + cevre + " birim,   Alan = " + alan + " birim kare"`);return 'Dikdörtgenin çevresi ve alanı'},
+function(K){K.V(0,0,13);const r=K.ri,R0=r(2,5);K.Num('r',R0,1,5,{cap:'Yarıçap'});K.P('O',0,0,{c:[0,0,0]});K.C('c','Circle',['O','r'],0,0,R0,{c:[21,101,192]});K.EP('A','(r, 0)',R0,0);K.S('yaricap',{n:'O',x:0,y:0},{n:'A',x:R0,y:0},{c:[198,40,40]});
+  K.DN('cap','2 r',2*R0);K.DN('cevre','2 π r',2*Math.PI*R0);K.T('r sürgüsünü değiştirin. Çevreyi çapa bölün.');K.T('',`"Çevre ÷ çap = " + cevre / cap`);return 'Çemberin çevresi ve π sayısı'},
+function(K){K.V(0,0,14);const r=K.ri,R0=r(2,4);K.Num('r',R0,1,5,{cap:'Yarıçap'});K.P('O',0,0,{c:[0,0,0]});K.C('c','Circle',['O','r'],0,0,R0,{c:[21,101,192]});
+  K.PolyX('kare',['(0, 0)','(r, 0)','(r, r)','(0, r)'],[[0,0],[R0,0],[R0,R0],[0,R0]],{c:[198,40,40],fill:.15});K.DN('alan','π r^2',Math.PI*R0*R0);
+  K.T('r sürgüsünü değiştirin. Dairenin alanı, kenarı r olan karenin alanının kaç katı?');K.T('',`"Daire alanı = " + alan + "   Kare alanı = " + r^2`);return 'Dairenin alanı'},
+function(K){K.V(3,4,30);const r=K.ri,a=r(3,6),b=r(3,6);K.Num('a',a,1,8,{cap:'Dik kenar a'});K.Num('b',b,1,8,{cap:'Dik kenar b'});
+  const A=K.P('A',0,0),Bp=K.EP('B','(a, 0)',a,0),C=K.EP('C','(0, b)',0,b);K.Poly('t',[A,Bp,C],['c','a_1','b_1'],{c:[21,101,192]});
+  K.PolyX('k1',['(0, 0)','(a, 0)','(a, -a)','(0, -a)'],[[0,0],[a,0],[a,-a],[0,-a]],{c:[198,40,40]});K.PolyX('k2',['(0, 0)','(0, b)','(-b, b)','(-b, 0)'],[[0,0],[0,b],[-b,b],[-b,0]],{c:[46,125,50]});
+  K.PolyX('k3',['(a, 0)','(0, b)','(b, a + b)','(a + b, a)'],[[a,0],[0,b],[b,a+b],[a+b,a]],{c:[239,108,0]});
+  K.T('a ve b sürgülerini değiştirin. Kırmızı ve yeşil karelerin alanları toplamını turuncu kareyle karşılaştırın.');K.T('',`"a² + b² = " + (a^2 + b^2) + "     c² = " + (a^2 + b^2)`);return 'Pisagor bağıntısı'},
+function(K){K.V(0,1,16);const r=K.ri,m=r(2,5),n=r(-3,3);K.Num('m',m,-6,6,{cap:'Sağa'});K.Num('n',n,-6,6,{cap:'Yukarı'});
+  const P0=[[r(-6,-4),r(-2,0)],[r(-3,-1),r(-2,0)],[r(-5,-3),r(1,3)]],A=K.P('A',...P0[0]),Bp=K.P('B',...P0[1]),C=K.P('C',...P0[2]);K.Poly('t',[A,Bp,C],['c','a','b'],{c:[21,101,192]});
+  const q=P0.map((p,i)=>K.EP("ABC"[i]+"'","ABC"[i]+' + (m, n)',p[0]+m,p[1]+n,{c:[198,40,40]}));K.Poly('t_1',q,['c_1','a_1','b_1'],{c:[198,40,40]});K.cmd('Vector',['A',"A'"],['v']);K.el('vector','v','<show object="true" label="true"/><coords x="'+m+'" y="'+n+'" z="0"/>');K.sc.push({t:'s',a:[A.x,A.y],b:[A.x+m,A.y+n],c:[120,120,120]});
+  K.T('m ve n sürgülerini değiştirin. Her köşe nereye gidiyor?');K.T('',`"A noktası (" + x(A) + ", " + y(A) + ") → A′ (" + x(A') + ", " + y(A') + ")"`);return 'Koordinat düzleminde öteleme'},
+function(K){K.V(1,1,20);const r=K.ri,d=r(0,2);K.Num('d',d,-4,4,{cap:'Doğrunun yeri'});K.exp('m','x = d');K.el('line','m','<show object="true" label="true"/><coords x="1" y="0" z="'+(-d)+'"/>');K.sc.push({t:'l',a:[d,-8],b:[d,8],c:[46,125,50]});
+  const P0=[[r(-6,-4),r(-2,0)],[r(-3,-2),r(-2,0)],[r(-5,-3),r(1,3)]],P=P0.map((p,i)=>K.P('ABC'[i],...p));K.Poly('t',P,['c','a','b'],{c:[21,101,192]});
+  const q=P0.map((p,i)=>K.DP("ABC"[i]+"'",'Reflect',['ABC'[i],'m'],2*d-p[0],p[1],{c:[198,40,40]}));K.Poly('t_1',q,['c_1','a_1','b_1'],{c:[198,40,40]});
+  K.T('d sürgüsüyle yansıma doğrusunu kaydırın. Noktaların doğruya uzaklıklarını karşılaştırın.');return 'Koordinat düzleminde yansıma'},
+function(K){K.V(0,0,18);const r=K.ri,al=r(1,3)*30+30,O=K.P('O',0,0,{c:[0,0,0]});K.Num('α',al,0,360,{cap:'Dönme açısı'});
+  const P0=[[r(2,4),r(0,1)],[r(5,6),r(0,1)],[r(3,4),r(2,4)]],P=P0.map((p,i)=>K.P('ABC'[i],...p));K.Poly('t',P,['c','a','b'],{c:[21,101,192]});
+  const c=Math.cos(al*D2R),s=Math.sin(al*D2R),q=P0.map((p,i)=>K.DP("ABC"[i]+"'",'Rotate',['ABC'[i],'α','O'],p[0]*c-p[1]*s,p[0]*s+p[1]*c,{c:[198,40,40]}));K.Poly('t_1',q,['c_1','a_1','b_1'],{c:[198,40,40]});
+  K.T('α sürgüsünü değiştirin. Şeklin ölçüleri değişiyor mu?');return 'Dönme dönüşümü'},
+function(K){K.V(0,2,14);const r=K.ri,m=r(-3,3)||1,n=r(-3,3);K.Num('m',m,-5,5,{cap:'Eğim'});K.Num('n',n,-5,5,{cap:'y eksenini kestiği yer'});K.F('f','m x + n',x=>m*x+n,{c:[21,101,192],x0:-7,x1:7});
+  K.EP('Y','(0, n)',0,n,{c:[198,40,40],cap:'y eksenini kestiği nokta'});K.EP('X1','(1, m + n)',1,m+n,{c:[46,125,50]});K.T('m ve n sürgülerini değiştirin. Doğru nasıl değişiyor?');K.T('',`"y = " + m + " x + " + n + "      x = 1 için y = " + (m + n)`);return 'Doğrusal denklemler: y = mx + n'},
+function(K){K.V(4,0.6,12);const r=K.ri,q=r(3,10),p=r(1,q-1);K.Num('q',q,2,10,{cap:'Payda'});K.Num('p',p,0,10,{cap:'Pay'});
+  K.PolyX('serit',['(0, 0)','(8, 0)','(8, 1.2)','(0, 1.2)'],[[0,0],[8,0],[8,1.2],[0,1.2]],{c:[120,120,120],fill:.03});K.PolyX('dolu',['(0, 0)','(8 p / q, 0)','(8 p / q, 1.2)','(0, 1.2)'],[[0,0],[8*p/q,0],[8*p/q,1.2],[0,1.2]],{c:[21,101,192],fill:.45});
+  K.cmd('Sequence',['Segment((8 i / q, 0), (8 i / q, 1.2))','i',1,'q - 1'],['bol']);K.el('list','bol','<show object="true" label="false"/>');for(let i=1;i<q;i++)K.sc.push({t:'s',a:[8*i/q,0],b:[8*i/q,1.2],c:[90,90,90]});
+  K.T('p ve q sürgülerini değiştirin. Boyalı kısım nasıl değişiyor?');K.T('',`"Boyalı kısım = " + p + "/" + q + " = " + p / q`);return 'Kesirler: şerit modeli'},
+function(K){K.V(5,4.8,18);const r=K.ri,n=r(10,90);K.Num('n',n,0,100,{cap:'Boyalı kare sayısı'});
+  K.PolyX('izgara',['(0, 0)','(10, 0)','(10, 10)','(0, 10)'],[[0,0],[10,0],[10,10],[0,10]],{c:[120,120,120],fill:.02});
+  K.cmd('Sequence',['Polygon((mod(k, 10), floor(k / 10)), (mod(k, 10) + 1, floor(k / 10)), (mod(k, 10) + 1, floor(k / 10) + 1), (mod(k, 10), floor(k / 10) + 1))','k',0,'n - 1'],['dolu']);K.el('list','dolu','<show object="true" label="false"/>');
+  for(let k=0;k<n;k++){const x=k%10,y=Math.floor(k/10);K.sc.push({t:'poly',p:[[x,y],[x+1,y],[x+1,y+1],[x,y+1]],c:K.col||[21,101,192],fill:true,thin:true})}for(let i=0;i<=10;i++){K.sc.push({t:'s',a:[i,0],b:[i,10],c:[190,190,190]});K.sc.push({t:'s',a:[0,i],b:[10,i],c:[190,190,190]})}
+  K.T('n sürgüsünü değiştirin. Boyalı kare sayısı yüzdeyle nasıl ilişkili?');K.T('',`"Boyalı: " + n + " kare   →   %" + n + " = " + n / 100`);return 'Yüzde: yüzlük tablo'},
+function(K){K.V(0,1,18);const r=K.ri,a=r(-6,6)||3,b=r(-6,6)||-4;K.Num('a',a,-8,8,{cap:'İlk sayı'});K.Num('b',b,-8,8,{cap:'Eklenen sayı'});K.P('O',0,0,{c:[0,0,0]});K.EP('A','(a, 0)',a,0,{c:[198,40,40]});K.EP('S','(a + b, 0)',a+b,0,{c:[46,125,50],cap:'Sonuç'});
+  K.cmd('Vector',['(0, 0.8)','(a, 0.8)'],['u']);K.el('vector','u',`<show object="true" label="true"/><coords x="${a}" y="0" z="0"/>`);K.sc.push({t:'s',a:[0,.8],b:[a,.8],c:[198,40,40]});
+  K.cmd('Vector',['(a, 1.6)','(a + b, 1.6)'],['w']);K.el('vector','w',`<show object="true" label="true"/><coords x="${b}" y="0" z="0"/>`);K.sc.push({t:'s',a:[a,1.6],b:[a+b,1.6],c:[46,125,50]});
+  K.T('a ve b sürgülerini değiştirin. Sayı doğrusunda hangi yöne gidiliyor?');K.T('',`"(" + a + ") + (" + b + ") = " + (a + b)`);return 'Tam sayılarda toplama: sayı doğrusu'},
+function(K){K.V(3.5,4.5,16);const r=K.ri,v=[1,2,3,4,5].map(()=>r(2,9)),mean=v.reduce((s,x)=>s+x,0)/5,cl=[[21,101,192],[46,125,50],[239,108,0],[106,27,154],[0,131,143]];
+  v.forEach((x,i)=>K.Num('v'+(i+1),x,0,10,{cap:'Değer '+(i+1)}));v.forEach((x,i)=>{const k=i+1;K.PolyX('c'+k,[`(${k}, 0)`,`(${k} + 0.7, 0)`,`(${k} + 0.7, v${k})`,`(${k}, v${k})`],[[k,0],[k+.7,0],[k+.7,x],[k,x]],{c:cl[i],fill:.35})});
+  K.DN('ort','(v1 + v2 + v3 + v4 + v5) / 5',mean);K.exp('ortc','y = ort');K.el('line','ortc','<show object="true" label="true"/>'+(K.q>=1?'<objColor r="198" g="40" b="40" alpha="0"/>':'')+`<coords x="0" y="1" z="${-mean}"/>`);K.sc.push({t:'l',a:[0,mean],b:[10,mean],c:[198,40,40],dash:1});
+  K.T('Sürgülerle çubukları değiştirin. Kırmızı çizgi (ortalama) nasıl hareket ediyor?');K.T('',`"Ortalama = " + ort`);return 'Aritmetik ortalama'},
+function(K){K.V(0,2,14);const r=K.ri,al=r(2,8)*10;K.Num('a',al,5,85,{cap:'Açı'});const O=K.P('O',0,0,{c:[0,0,0]}),rad=5,A=K.P('A',rad,0),Bp=K.EP('B','(5 cos(a°), 5 sin(a°))',rad*Math.cos(al*D2R),rad*Math.sin(al*D2R)),C=K.P('C',0,rad),Dd=K.P('D',-rad,0);
+  [A,Bp,C,Dd].forEach((p,i)=>K.S('s'+(i+1),O,p,{c:[[90,90,90],[21,101,192],[46,125,50],[198,40,40]][i]}));K.Ang('α',['A','O','B'],al);K.Ang('β',['B','O','C'],90-al);K.Ang('γ',['B','O','D'],180-al);
+  K.T('a sürgüsünü değiştirin. α + β ve α + γ toplamlarına bakın.');K.T('',`"α + β = " + (α + β) + "      α + γ = " + (α + γ)`);return 'Tümler ve bütünler açılar'},
+function(K){K.V(0,1,16);const r=K.ri;K.exp('m','x = 0');K.el('line','m','<show object="true" label="true"/><coords x="1" y="0" z="0"/>');K.sc.push({t:'l',a:[0,-8],b:[0,8],c:[46,125,50]});
+  const P0=[[r(-6,-4),r(-2,0)],[r(-2,-1),r(-2,0)],[r(-2,-1),r(2,4)],[r(-5,-3),r(3,5)]],P=P0.map((p,i)=>K.P('ABCD'[i],...p));K.Poly('p',P,['a','b','c','d'],{c:[21,101,192]});
+  const q=P0.map((p,i)=>K.DP("ABCD"[i]+"'",'Reflect',['ABCD'[i],'m'],-p[0],p[1],{c:[198,40,40]}));K.Poly('p_1',q,['a_1','b_1','c_1','d_1'],{c:[198,40,40]});
+  P.forEach((p,i)=>K.S('k'+(i+1),p,q[i],{c:[150,150,150],lab:false}));K.T('Köşeleri sürükleyin. Her çift nokta simetri doğrusuna nasıl duruyor?');return 'Çokgenlerde simetri doğrusu'},
+function(K){K.V(4.5,4.5,16);const r=K.ri,a=r(3,9);K.Num('a',a,1,9,{cap:'Kenar'});K.PolyX('kare',['(0, 0)','(a, 0)','(a, a)','(0, a)'],[[0,0],[a,0],[a,a],[0,a]],{c:[21,101,192],fill:.2});
+  for(let i=1;i<a;i++){K.sc.push({t:'s',a:[i,0],b:[i,a],c:[120,150,200]});K.sc.push({t:'s',a:[0,i],b:[a,i],c:[120,150,200]})}K.DN('alan','a^2',a*a);
+  K.T('a sürgüsünü değiştirin. Birim karelerin sayısı ile kenar uzunluğu arasındaki ilişkiyi bulun.');K.T('',`"Alan = " + a + " × " + a + " = " + alan + "      √" + alan + " = " + a`);return 'Tam kare sayılar ve karekök'},
+function(K){K.V(6,1,17);const r=K.ri,b=r(8,14),a=r(2,b-2);K.Num('a',a,1,10,{cap:'Bilinen parça a'});K.Num('b',b,2,14,{cap:'Bütün b'});
+  K.SE('tum','(0, 2)','(b, 2)',[0,2],[b,2],{c:[21,101,192]});K.SE('pa','(b - a, 0)','(b, 0)',[b-a,0],[b,0],{c:[239,108,0]});K.SE('px','(0, 0)','(b - a, 0)',[0,0],[b-a,0],{c:[198,40,40]});
+  K.EP('X','(b - a, 0)',b-a,0,{c:[198,40,40],cap:'x'});K.T('a ve b sürgülerini değiştirin. Üstteki bütün parçadan a çıkınca ne kalıyor?');K.T('',`"x + " + a + " = " + b + "   →   x = " + (b - a)`);return 'Denklem kurma: x + a = b'}
 ];
+
+/* ---------- ders akışı: düğmeler, koşullu nesneler, giriş kutuları ---------- */
+const YN=' (1 evet, 2 hayır)';
+const LES={
+'Üçgenin iç açıları toplamı':r=>({pre:['Bir doğru açı kaç derecedir?',180],exp:'A, B, C noktalarını sürükleyin. α + β + γ toplamı değişiyor mu? Kâğıttan bir üçgen kesip köşelerini bir araya getirmeyi de deneyin.',teach:'Her üçgenin iç açılarının ölçüleri toplamı 180° dir.',note:'Üçgenin köşelerini yırtıp yan yana getirme etkinliğini gösterin; dar, dik ve geniş açılı üçgenlerle yineletin.',ex:['İki açısı 50° ve 60° olan üçgenin üçüncü açısı kaç derecedir?',70,'180 − (50 + 60)'],ev:[['İki açısı 35° ve 85° olan üçgenin üçüncü açısı kaç derecedir?',60],['Eşkenar üçgenin bir iç açısı kaç derecedir?',60],['Bir dik üçgenin dar açılarından biri 25° ise diğeri kaç derecedir?',65]]}),
+'Üçgende dış açı':r=>({pre:['Bir doğru açı kaç derecedir?',180],exp:'C noktasını hareket ettirin. Dış açı δ ile α ve γ arasında nasıl bir ilişki var?',teach:'Bir üçgenin dış açısı, kendisine komşu olmayan iki iç açının toplamına eşittir.',note:'Dış açıyı iç açının bütünleri olarak da bulduklarını gösterin; iki yolu karşılaştırtın.',ex:['İç açıları 40° ve 70° olan üçgende üçüncü köşedeki dış açı kaç derecedir?',110,'40 + 70'],ev:[['Bir dış açı 120°, komşu olmayan iç açılardan biri 80° ise diğeri kaç derecedir?',40],['Bir köşedeki iç açı 65° ise o köşedeki dış açı kaç derecedir?',115],['Eşkenar üçgenin bir dış açısı kaç derecedir?',120]]}),
+'Paralelkenarın alanı':r=>({pre:['Tabanı 6, yüksekliği 4 olan dikdörtgenin alanı kaçtır?',24],exp:'b, h ve s sürgülerini değiştirin. Hangisi alanı değiştiriyor, hangisi değiştirmiyor?',teach:'Paralelkenarın alanı, taban uzunluğu ile o tabana ait yüksekliğin çarpımıdır: A = b × h.',note:'Paralelkenarı kesip dikdörtgene dönüştürme etkinliğini yaptırın; kayma miktarının alanı değiştirmediğini vurgulayın.',ex:['Tabanı 9 cm, yüksekliği 5 cm olan paralelkenarın alanı kaç cm² dir?',45,'9 × 5'],ev:[['Alanı 48 cm², tabanı 8 cm olan paralelkenarın yüksekliği kaç cm dir?',6],['Tabanı 7, yüksekliği 7 olan paralelkenarın alanı kaçtır?',49],['Taban ve yükseklik sabitken kayma miktarı değişirse alan değişir mi?'+YN,2]]}),
+'Üçgenin alanı':r=>({pre:['Tabanı 8, yüksekliği 3 olan dikdörtgenin alanı kaçtır?',24],exp:'C noktasını yatay hareket ettirin. Üçgenin alanı değişiyor mu? Gri dikdörtgenin alanıyla karşılaştırın.',teach:'Üçgenin alanı = taban × yükseklik ÷ 2 dir. Aynı taban ve yüksekliğe sahip üçgenlerin alanı eşittir.',note:'İki özdeş üçgenle paralelkenar oluşturma etkinliğini gösterin.',ex:['Tabanı 10 cm, yüksekliği 6 cm olan üçgenin alanı kaç cm² dir?',30,'10 × 6 ÷ 2'],ev:[['Alanı 36 cm², tabanı 9 cm olan üçgenin yüksekliği kaç cm dir?',8],['Tabanı 12, yüksekliği 5 olan üçgenin alanı kaçtır?',30],['Taban ve yükseklik aynı kalırsa tepe noktası yatay kayınca alan değişir mi?'+YN,2]]}),
+'Dikdörtgenin çevresi ve alanı':r=>({pre:['Kenarları 3 ve 5 olan dikdörtgenin çevresi kaçtır?',16],exp:'a ve b sürgülerini değiştirin. Çevresi aynı olup alanı farklı dikdörtgenler bulabilir misiniz?',teach:'Çevre = 2 × (a + b), Alan = a × b dir. Çevre aynı kalsa bile alan değişebilir.',note:'Aynı uzunlukta iple farklı dikdörtgenler oluşturup alanları karşılaştırtın.',ex:['Kenarları 7 cm ve 4 cm olan dikdörtgenin alanı kaç cm² dir?',28,'7 × 4'],ev:[['Çevresi 30 cm, bir kenarı 9 cm olan dikdörtgenin diğer kenarı kaç cm dir?',6],['Alanı 36 cm², bir kenarı 4 cm olan dikdörtgenin çevresi kaç cm dir?',26],['Bir kenarı 5 cm olan karenin çevresi kaç cm dir?',20]]}),
+'Çemberin çevresi ve π sayısı':r=>({pre:['Yarıçapı 5 olan çemberin çapı kaçtır?',10],exp:'r sürgüsünü değiştirin. Çevre ÷ çap oranı ne oluyor? Farklı r değerlerinde deneyin.',teach:'Her çemberde çevre ÷ çap oranı sabittir; bu sabite π (yaklaşık 3,14) denir. Çevre = 2πr.',note:'Gerçek nesnelerin (kapak, tabak) çevresini iple ölçüp çapa bölmelerini isteyin.',ex:['π yerine 3 alarak yarıçapı 10 cm olan çemberin çevresini bulun.',60,'2 × 3 × 10'],ev:[['π = 3 alınırsa çapı 8 cm olan çemberin çevresi kaç cm dir?',24],['π = 3 alınırsa çevresi 36 cm olan çemberin yarıçapı kaç cm dir?',6],['Çap iki katına çıkarsa çevre kaç katına çıkar?',2]]}),
+'Dairenin alanı':r=>({pre:['Kenarı 4 olan karenin alanı kaçtır?',16],exp:'r sürgüsünü değiştirin. Dairenin alanı, kenarı r olan karenin alanının yaklaşık kaç katı?',teach:'Daire alanı = π × r² dir; yaklaşık olarak yarıçap karesinin 3,14 katıdır.',note:'Daireyi dilimleyip dikdörtgene benzetme etkinliğini gösterin.',ex:['π = 3 alınırsa yarıçapı 4 cm olan dairenin alanı kaç cm² dir?',48,'3 × 4 × 4'],ev:[['π = 3 alınırsa yarıçapı 10 cm olan dairenin alanı kaç cm² dir?',300],['π = 3 alınırsa yarıçapı 2 cm olan dairenin alanı kaç cm² dir?',12],['Yarıçap iki katına çıkarsa alan kaç katına çıkar?',4]]}),
+'Pisagor bağıntısı':r=>({pre:['Kenarı 5 olan karenin alanı kaçtır?',25],exp:'a ve b sürgülerini değiştirin. Kırmızı ve yeşil karelerin alanları toplamını turuncu kareyle karşılaştırın.',teach:'Dik üçgende dik kenarların kareleri toplamı hipotenüsün karesine eşittir: a² + b² = c².',note:'Karelerin birim karelerle doldurulduğu kâğıt etkinliğini yaptırın; 3-4-5 ve 5-12-13 üçlülerini sorun.',ex:['Dik kenarları 3 cm ve 4 cm olan dik üçgenin hipotenüsü kaç cm dir?',5,'9 + 16 = 25'],ev:[['Dik kenarları 6 ve 8 olan dik üçgenin hipotenüsü kaçtır?',10],['Hipotenüsü 13, bir dik kenarı 5 olan dik üçgenin diğer dik kenarı kaçtır?',12],['Kenarları 9, 12, 15 olan üçgen dik üçgen midir?'+YN,1]]}),
+'Koordinat düzleminde öteleme':r=>({pre:['A(2, 3) noktasının apsisi (x değeri) kaçtır?',2],exp:'m ve n sürgülerini değiştirin. Şeklin her köşesi nereye gidiyor? Şeklin boyutu ve biçimi değişiyor mu?',teach:'Öteleme, bir şekli biçimini ve boyutunu değiştirmeden kaydırır. A(x, y) noktası (m, n) kadar ötelenirse A′(x + m, y + n) olur.',note:'Öğrencilerden satranç taşını farklı karelere taşıyarak ötelemeyi anlatmalarını isteyin.',ex:['A(2, 3) noktası 4 birim sağa, 1 birim yukarı ötelenirse yeni apsisi kaçtır?',6,'2 + 4'],ev:[['A(2, 3) noktası 4 birim sağa, 1 birim yukarı ötelenirse yeni ordinatı kaçtır?',4],['B(−1, 5) noktası 3 birim sola ötelenirse yeni apsisi kaçtır?',-4],['B(−1, 5) noktası 6 birim aşağı ötelenirse yeni ordinatı kaçtır?',-1]]}),
+'Koordinat düzleminde yansıma':r=>({pre:['Aynadaki görüntü ile cisim aynı büyüklükte midir?'+YN,1],exp:'d sürgüsüyle yansıma doğrusunu kaydırın. Bir nokta ile görüntüsü doğruya göre nasıl duruyor?',teach:'Yansımada bir nokta ile görüntüsünün doğruya uzaklığı eşittir; şeklin boyutu değişmez, yönü ters döner.',note:'Kâğıdı doğrudan katlayıp noktaların çakıştığını gösterin.',ex:['A(2, 1) noktasının y eksenine göre yansımasının apsisi kaçtır?',-2,'Apsisin işareti değişir'],ev:[['A(−3, 4) noktasının y eksenine göre yansımasının apsisi kaçtır?',3],['A(5, 2) noktasının x eksenine göre yansımasının ordinatı kaçtır?',-2],['x = 1 doğrusuna göre A(4, 0) noktasının yansımasının apsisi kaçtır?',-2]]}),
+'Dönme dönüşümü':r=>({pre:['Tam tur kaç derecedir?',360],exp:'α sürgüsünü değiştirin. Şeklin köşeleri O noktası etrafında nasıl hareket ediyor? Ölçüler değişiyor mu?',teach:'Dönmede şeklin boyutu ve biçimi değişmez; her nokta merkez etrafında aynı açı kadar döner.',note:'Saatin akrebi ve yelkovanı ile dönme yönünü ilişkilendirin.',ex:['Bir şekli 90° iki kez döndürürseniz toplam kaç derece dönmüş olur?',180,'90 + 90'],ev:[['Saat yönünün tersine 90° döndürülen A(2, 0) noktasının yeni ordinatı kaçtır?',2],['A(3, 0) noktası O etrafında 180° döndürülürse yeni apsisi kaçtır?',-3],['Dönme sonucunda kenar uzunlukları değişir mi?'+YN,2]]}),
+'Doğrusal denklemler: y = mx + n':r=>({pre:['y = 3x + 1 ifadesinde x = 2 iken y kaçtır?',7],exp:'m ve n sürgülerini değiştirin. m doğruyu, n ise y eksenini kestiği yeri nasıl etkiliyor?',teach:'y = mx + n doğrusunda m eğimi (dikliği), n ise doğrunun y eksenini kestiği noktanın ordinatını gösterir.',note:'Merdiven eğimi gibi günlük hayat örnekleriyle eğimi ilişkilendirin.',ex:['y = 2x + 3 doğrusunun y eksenini kestiği noktanın ordinatı kaçtır?',3,'x = 0 yazın'],ev:[['y = 2x + 3 için x = 4 iken y kaçtır?',11],['y = −x + 5 doğrusunun eğimi kaçtır?',-1],['Eğimi 3 olan ve y eksenini 2 de kesen doğruda x = 1 iken y kaçtır?',5]]}),
+'Kesirler: şerit modeli':r=>({pre:['Bir bütün 4 eş parçaya bölünürse her parçayı gösteren kesrin paydası kaçtır?',4],exp:'p ve q sürgülerini değiştirin. Boyalı kısım nasıl değişiyor? p = q olunca ne oluyor?',teach:'Payda bütünün kaç eş parçaya bölündüğünü, pay ise bunlardan kaçının alındığını gösterir.',note:'Kâğıt şeritlerin katlanması ile eşit kesirleri (1/2 = 2/4) ilişkilendirin.',ex:['Bir şerit 8 eş parçaya bölünmüş, 6 parçası boyanmış. Boyalı kısmın ondalık gösterimi kaçtır? (0,75 gibi)',0.75,'6 ÷ 8'],ev:[['3/5 kesrinin ondalık gösterimi kaçtır?',0.6],['1/4 ile 2/8 eşit midir?'+YN,1],['5/10 kesrinin en sade hâlinin paydası kaçtır?',2]]}),
+'Yüzde: yüzlük tablo':r=>({pre:['100 kareden 25 karesi boyalıysa boyalı kısım yüzde kaçtır?',25],exp:'n sürgüsünü değiştirin. Boyalı kare sayısı ile yüzde değeri arasındaki ilişkiyi bulun.',teach:'Yüzde, bütünü 100 eş parçaya bölüp kaç parçasının alındığını gösterir: %n = n/100.',note:'İndirim afişleri gibi günlük örneklerle yüzde problemleri kurdurun.',ex:['200 sayısının %30 u kaçtır?',60,'200 × 30 ÷ 100'],ev:[['80 sayısının %25 i kaçtır?',20],['50 sayısının %10 u kaçtır?',5],['%40 ı 24 olan sayı kaçtır?',60]]}),
+'Tam sayılarda toplama: sayı doğrusu':r=>({pre:['−3 ile 2 sayılarından hangisi daha büyüktür? (büyük olanı yazın)',2],exp:'a ve b sürgülerini değiştirin. Oklar sayı doğrusunda nasıl hareket ediyor? Negatif sayı eklenince ne oluyor?',teach:'Pozitif sayı eklemek sayı doğrusunda sağa, negatif sayı eklemek sola gitmektir.',note:'Sınıfta zemine çizilmiş sayı doğrusunda öğrencileri yürüterek toplama yaptırın.',ex:['(−4) + 7 işleminin sonucu kaçtır?',3,'Sağa 7 adım'],ev:[['(−5) + (−3) işleminin sonucu kaçtır?',-8],['6 + (−9) işleminin sonucu kaçtır?',-3],['12 + (−4) işleminin sonucu kaçtır?',8]]}),
+'Aritmetik ortalama':r=>({pre:['4 ve 6 sayılarının toplamının yarısı kaçtır?',5],exp:'Sürgülerle çubukları değiştirin. Kırmızı çizgi (ortalama) nasıl hareket ediyor? Bir değeri çok büyütürseniz ne olur?',teach:'Aritmetik ortalama = verilerin toplamı ÷ veri sayısı. Çubukları aynı yüksekliğe getiren değerdir.',note:'Sınıfın ayakkabı numaraları gibi gerçek verilerle ortalama hesaplatın.',ex:['4, 6, 8, 10, 12 sayılarının aritmetik ortalaması kaçtır?',8,'40 ÷ 5'],ev:[['2, 4, 6 sayılarının aritmetik ortalaması kaçtır?',4],['Ortalaması 7 olan 5 sayının toplamı kaçtır?',35],['3, 5, 7, 9 sayılarının aritmetik ortalaması kaçtır?',6]]}),
+'Tümler ve bütünler açılar':r=>({pre:['Dik açı kaç derecedir?',90],exp:'a sürgüsünü değiştirin. α ile tümleri β, α ile bütünleri γ arasında nasıl bir ilişki var?',teach:'Ölçüleri toplamı 90° olan açılar tümler, 180° olan açılar bütünler açılardır.',note:'Gönye ve iletki ile gerçek açıları ölçtürüp toplamlarını bulmalarını isteyin.',ex:['35° nin tümleri kaç derecedir?',55,'90 − 35'],ev:[['120° nin bütünleri kaç derecedir?',60],['Ölçüsü kendi tümlerinin 2 katı olan açı kaç derecedir?',60],['70° nin bütünleri ile tümlerinin farkı kaç derecedir?',90]]}),
+'Çokgenlerde simetri doğrusu':r=>({pre:['Karenin kaç simetri doğrusu vardır?',4],exp:'Köşeleri sürükleyin. Her köşeyi görüntüsüne bağlayan çizgiler simetri doğrusuna nasıl duruyor?',teach:'Simetri doğrusu bir şekli üst üste çakışan iki eş parçaya ayırır. Karşılıklı noktalar doğruya eşit uzaklıktadır.',note:'Kâğıt katlama ve ayna kullanarak gerçek şekillerde simetri doğrularını buldurun.',ex:['Kare olmayan bir dikdörtgenin kaç simetri doğrusu vardır?',2,'Yatay ve dikey'],ev:[['Eşkenar üçgenin kaç simetri doğrusu vardır?',3],['Düzgün altıgenin kaç simetri doğrusu vardır?',6],['İkizkenar üçgenin kaç simetri doğrusu vardır?',1]]}),
+'Tam kare sayılar ve karekök':r=>({pre:['5 × 5 işleminin sonucu kaçtır?',25],exp:'a sürgüsünü değiştirin. Karenin alanı ile kenar uzunluğu arasındaki ilişkiyi bulun.',teach:'Bir doğal sayının karesine tam kare sayı denir. Alanı tam kare olan karenin kenar uzunluğu, alanın karekökü olur.',note:'Birim karelerle gerçek kareler döşeterek tam kare sayıları keşfettirin.',ex:['√81 kaçtır?',9,'9 × 9 = 81'],ev:[['√64 kaçtır?',8],['Alanı 144 cm² olan karenin çevresi kaç cm dir?',48],['√25 + √16 işleminin sonucu kaçtır?',9]]}),
+'Denklem kurma: x + a = b':r=>({pre:['5 + 3 = 8 ise 8 − 3 kaçtır?',5],exp:'a ve b sürgülerini değiştirin. Üstteki bütün parçadan a çıkarınca ne kalıyor? Bu x i bulmanın bir yolu olabilir mi?',teach:'x + a = b denkleminde eşitliğin iki yanından a çıkarılırsa x = b − a bulunur.',note:'Eşit kollu terazi modeliyle iki tarafa aynı işlemi yapmanın dengeyi bozmadığını gösterin.',ex:['x + 7 = 15 denkleminde x kaçtır?',8,'15 − 7'],ev:[['x + 12 = 30 ise x kaçtır?',18],['x + 4 = 9 ise x + 10 kaçtır?',15],['Bir sayıya 9 eklenince 20 oluyor. Sayı kaçtır?',11]]})
+};
+function wrapT(s,n=84){const w=String(s).split(' '),o=[];let c='';w.forEach(x=>{if((c+' '+x).trim().length>n){o.push(c);c=x}else c=(c+' '+x).trim()});if(c)o.push(c);return o}
+function lessonXml(K,L,full,who){
+  const ea2=v=>ea(v).replace(/\n/g,'&#10;'),out=[],pre=[];
+  const toJs=g=>g.split('\n').map(l=>{const m=/^SetValue\((\w+),\s*(.+)\)$/.exec(l);if(!m)return l;let v=m[2];v=v==='true'?'1':v==='false'?'0':v.replace(/\basama\b/,'ggbApplet.getValue("asama")');return `ggbApplet.setValue("${m[1]}", ${v});`}).join(' ');
+  const S=full?{pre:1,exp:2,teach:3,ex:4,ev:5}:{exp:1,ex:2,ev:3},NS=full?5:3,col=K.col||[21,101,192];
+  pre.push(`<element type="numeric" label="asama"><value val="1"/><show object="false" label="false"/></element>`);
+  const cond=c=>`<condition showObject="${ea(c)}"/>`,at=(x,y)=>`<absoluteScreenLocation x="${x}" y="${y}"/>`;
+  const names={pre:'1 Ön bilgi',exp:(full?'2 ':'1 ')+'Keşfet',teach:'3 Açıklama',ex:(full?'4 ':'2 ')+'Alıştırma',ev:(full?'5 ':'3 ')+'Değerlendirme'};
+  const order=full?['pre','exp','teach','ex','ev']:['exp','ex','ev'];
+  const mkText=(lab,exp,x,y,c,rgb)=>{if(!/^(If\(|")/.test(exp))exp='"'+String(exp).replace(/"/g,"'")+'"';out.push(`<expression label="${lab}" exp="${ea(exp)}"/>`);out.push(`<element type="text" label="${lab}"><show object="true" label="false"/>${rgb?`<objColor r="${rgb[0]}" g="${rgb[1]}" b="${rgb[2]}" alpha="0"/>`:''}${cond(c)}<fixed val="true"/>${at(x,y)}</element>`)};
+  const btn=(lab,cap,x,y,w,scr,c,rgb)=>out.push(`<element type="button" label="${lab}"><show object="true" label="true"/><bgColor r="236" g="240" b="255" alpha="255"/><objColor r="${(rgb||col)[0]}" g="${(rgb||col)[1]}" b="${(rgb||col)[2]}" alpha="0"/><layer val="2"/>${c?cond(c):''}<labelMode val="3"/><fixed val="true"/><buttonSize width="${w}" height="32"/>${at(x,y)}<caption val="${ea(cap)}"/><javascript val="${ea(toJs(scr))}"/></element>`);
+  const bottom=n=>520-24*(n-1);
+  /* düğmeler JavaScript ister: SetValue(...) → ggbApplet.setValue(...) */
+  /* üst düğmeler */
+  order.forEach((k,i)=>btn('dugme'+(i+1),names[k],10+i*126,8,120,`SetValue(asama, ${S[k]})`));
+  btn('ileri','İleri »',10+order.length*126,8,96,'SetValue(asama, asama + 1)',`asama < ${NS}`,[46,125,50]);
+  /* ön bilgi */
+  const answers=[],chk=(lab,q,ans,st,y0,extra)=>{ /* soru + giriş kutusu + geri bildirim */
+    const ls=wrapT(q),n=ls.length;let y=y0;ls.forEach((t,i)=>mkText(`${lab}_s${i}`,t,16,y+i*24,`asama == ${st}`,[30,30,60]));y+=n*24+4;
+    out.push(`<element type="numeric" label="${lab}"><value val="0"/><show object="false" label="false"/></element>`);
+    out.push(`<element type="textfield" label="giris_${lab}"><show object="true" label="false"/><objColor r="0" g="0" b="0" alpha="0"/><layer val="1"/>${cond('asama == '+st)}<labelMode val="0"/><fixed val="true"/>${at(16,y)}<linkedObject val="${lab}"/><length val="8"/></element>`);
+    mkText(`geri_${lab}`,`If(${lab} == 0, "", If(abs(${lab} - ${ans}) < 0.05, "✓ Doğru!", "✗ Tekrar dene"))`,150,y+5,'asama == '+st,[46,125,50]);return y+34};
+  if(full){const P=L.pre;mkText('baslik1','Ön bilgi: önce neleri bildiğini görelim',16,60,'asama == 1',col);chk('on1',P[0],P[1],1,92);}
+  /* keşfet */
+  const bs=wrapT(L.exp);mkText('baslik_k',(full?'':'')+'Keşfet: dene, gözlemle, not al',16,bottom(bs.length)-30,`asama == ${S.exp}`,col);bs.forEach((t,i)=>mkText('kes'+i,t,16,bottom(bs.length)+i*24,`asama == ${S.exp}`,[30,30,60]));
+  /* açıklama + öğretmen müdahalesi */
+  if(full){const T=wrapT(L.teach);mkText('baslik_a','Açıklama: gördüklerini kavrama dönüştürelim',16,bottom(T.length)-30,'asama == 3',col);T.forEach((t,i)=>mkText('acik'+i,t,16,bottom(T.length)+i*24,'asama == 3',[30,30,60]));
+    out.push(`<element type="boolean" label="ogretmen"><value val="false"/><show object="true" label="true"/><layer val="1"/>${cond('asama == 3')}<caption val="Öğretmen müdahale alanı"/>${at(560,500)}<fixed val="true"/></element>`);
+    wrapT('Öğretmen için: '+L.note,70).forEach((t,i)=>mkText('ogr'+i,t,330,70+i*24,'asama == 3 && ogretmen',[160,60,0]));}
+  /* alıştırma */
+  {const q=L.ex,ls=wrapT(q[0]).length;mkText('baslik_e','Alıştırma: şimdi sen dene',16,bottom(ls+2)-30,`asama == ${S.ex}`,col);chk('al1',q[0],q[1],S.ex,bottom(ls+2));
+    out.push(`<element type="boolean" label="ipucu"><value val="false"/><show object="true" label="true"/><layer val="1"/>${cond('asama == '+S.ex)}<caption val="İpucu"/>${at(330,bottom(ls+2)+ls*24+4)}<fixed val="true"/></element>`);
+    mkText('ipucu_m','İpucu: '+q[2],410,bottom(ls+2)+ls*24+9,`asama == ${S.ex} && ipucu`,[160,60,0]);}
+  /* değerlendirme */
+  {const E=full?L.ev:L.ev.slice(0,2),n=E.length;mkText('baslik_d','Değerlendirme: kendini sına',16,58,`asama == ${S.ev}`,col);let y=90;E.forEach((e,i)=>{y=chk('de'+(i+1),(i+1)+') '+e[0],e[1],S.ev,y)});
+    out.push(`<element type="boolean" label="kontrol"><value val="false"/><show object="false" label="false"/></element>`);
+    btn('kontrolBtn','Sonucu göster',16,y+4,130,'SetValue(kontrol, true)','asama == '+S.ev,[198,40,40]);
+    out.push(`<expression label="puan" exp="${ea(E.map((e,i)=>`If(abs(de${i+1} - ${e[1]}) < 0.05, 1, 0)`).join(' + '))}"/><element type="numeric" label="puan"><value val="0"/><show object="false" label="false"/></element>`);
+    mkText('sonuc',`"Puanın: " + puan + " / ${n}   " + If(puan == ${n}, "Harika, konuyu pekiştirdin!", If(puan >= ${Math.ceil(n/2)}, "İyi gidiyorsun, eksiklerine bak.", "Keşfet bölümüne dönüp tekrar dene."))`,160,y+10,`asama == ${S.ev} && kontrol`,[46,125,50]);
+    btn('basa','Baştan başla',16,y+44,130,`SetValue(kontrol, false)\n${E.map((e,i)=>`SetValue(de${i+1}, 0)`).join('\n')}\nSetValue(al1, 0)\nSetValue(asama, 1)`,'asama == '+S.ev,[90,90,90]);}
+  mkText('imza','Hazırlayan: '+who,560,540,'asama > 0',[120,120,120]);
+  return {pre,out,figCond:full?'asama == 2 || asama == 3 || asama == 4':'asama == 1 || asama == 2'};
+}
+
 const N_TOPIC=B.length;
 function buildOne(i){
   const R=rng(i*7919+13);
@@ -1873,14 +1935,11 @@ function buildOne(i){
   const col=PAL[i%PAL.length],view={cx:0,cy:1,w:16};
   let ti=(i*3+Math.floor(i/20)*7)%N_TOPIC;
   const K=ctx(q,R,col,view);
-  /* konuya göre görünüm */
-  const vw=[[0,1.5,16],[0,1,15],[0,1.5,15],[0,-1,18],[2,2,12],[0,2,14],[3,3,12],[0,3,13],[0,0,16],[0,0,18],[0,0,10],[0,0,10],[3,0,13],[1,0,16],[0,2,12],[0,0,8],[1,0,13],[0,0,14],[0,0,14],[0,1.5,10]][ti];
-  K.view.cx=vw[0];K.view.cy=vw[1];K.view.w=vw[2];
   const title=B[ti](K);
-  if(q>=2&&K.sl.length&&R()<.7){K.el('button','sifirla',`<show object="true" label="true"/><caption val="Sıfırla"/><javascript val="ggbApplet.setValue('${K.sl[0]}', 1);"/>`)}
-  if(q>=1){K.T('Hazırlayan: '+NAMES[i])}
+  let tail='';
+  if(q>=1){const L=LES[title]&&LES[title](K.r);if(L){const ls=lessonXml(K,L,q>=2,NAMES[i]);K.xml=K.xml.map(s=>{const m=/^<element type="(\w+)"/.exec(s);return m&&!/<condition/.test(s)&&!/type="(button|textfield|boolean)"/.test(s)?s.replace(/<\/element>$/,`<condition showObject="${ea(ls.figCond)}"/></element>`):s});K.xml=[...ls.pre,...K.xml,...ls.out]}}
   const v=K.view,W=800,sc=W/v.w,H=560;
-  const xml=`<?xml version="1.0" encoding="utf-8"?><geogebra format="5.0" version="5.0.800.0" app="classic"><euclidianView><viewNumber viewNo="1"/><size width="${W}" height="${H}"/><coordSystem xZero="${f2(W/2-v.cx*sc)}" yZero="${f2(H/2+v.cy*sc)}" scale="${f2(sc)}" yscale="${f2(sc)}"/><evSettings axes="${q===0?'true':'true'}" grid="${q>=1?'true':'false'}" gridIsBold="false" pointCapturing="3" pointStyle="0" rightAngleStyle="2" checkboxSize="26" gridType="3"/></euclidianView><construction title="${ea(title)}" author="${ea(NAMES[i])}" date="">${K.xml.join('')}</construction></geogebra>`;
+  const xml=`<?xml version="1.0" encoding="utf-8"?><geogebra format="5.0" version="5.0.800.0" app="classic"><euclidianView><viewNumber viewNo="1"/><size width="${W}" height="${H}"/><coordSystem xZero="${f2(W/2-v.cx*sc)}" yZero="${f2(H/2+v.cy*sc)}" scale="${f2(sc)}" yscale="${f2(sc)}"/><evSettings axes="${q===0?'true':'true'}" grid="${q>=1?'true':'false'}" gridIsBold="false" pointCapturing="3" pointStyle="0" rightAngleStyle="2" checkboxSize="26" gridType="3"/></euclidianView><scripting blocked="false" disabled="false"/><construction title="${ea(title)}" author="${ea(NAMES[i])}" date="">${K.xml.join('')}</construction></geogebra>`;
   return {xml,title,q,sc:K.sc,view:v,name:NAMES[i]};
 }
 function thumb(o){
@@ -1935,7 +1994,7 @@ $('demo').onclick=async()=>{
     state.rules.assigned='2026-12-01';state.rules.deadline='2026-12-14';rulesUi();
     useClass(cid);refreshPick();
     await addFiles(L.map(x=>x.file));
-    status('Örnek sınıf yüklendi: 40 öğretmen adayı, her birinin kendine özgü GeoGebra dosyası var. “⋯ › Listeyi temizle” ile kaldırabilirsiniz.');
+    status('Örnek sınıf yüklendi: 40 öğretmen adayı, her biri ortaokul matematiği için kendine özgü, aşamalı bir GeoGebra ders etkinliği hazırlamış. “⋯ › Listeyi temizle” ile kaldırabilirsiniz.');
   }catch(e){status('Örnek dosyalar hazırlanamadı: '+(e?.message||''),true)}
   finally{b.disabled=false}
 };
@@ -1957,7 +2016,7 @@ const TIPS={
  refPick:'Esas dosya seç: öğretmen (örnek çözüm) .ggb dosyasını yükler',
  refClear:'Esas dosyayı kaldır: karşılaştırmayı kapatır',
  refOpen:'Bağlantıyı aç: GeoGebra sayfasını yeni sekmede açar',
- demo:'Örnek dosyalarla dene: 40 öğretmen adayından oluşan örnek bir sınıf ve herkese özgün GeoGebra dosyaları yükler',
+ demo:'Örnek dosyalarla dene: 40 öğretmen adayından oluşan örnek bir sınıf ve herkese özgün ortaokul matematik etkinlikleri yükler',
  ruFile:'Ödev için dosya ekle: ödevle birlikte saklanacak dosya ekler (en çok 1 MB)',
  ruDoc:'Ödev kâğıdı: talimat, tarihler ve rubriği Word belgesi yapar',
  sort:'Sıralama: çalışmaları numaraya, ada veya puana göre dizer',
@@ -2109,6 +2168,7 @@ function elRec(e){
     if(!lang)lang=/ggbApplet|function\s*\w*\s*\(|\bvar\b|=>/.test(val)?'JavaScript':'GGBScript';
     if(val.trim())r.scripts.push({ev:tp,lang,val});
   });
+  [...e.getElementsByTagName('javascript')].forEach(s=>{const val=s.getAttribute('val')||'';if(val.trim())r.scripts.push({ev:'onClick',lang:'JavaScript',val})});
   return r;
 }
 function deepParse(xml,gjs,macroXml,names){

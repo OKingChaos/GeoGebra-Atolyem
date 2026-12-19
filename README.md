@@ -2,7 +2,7 @@
 
 **Öğretmenler için GeoGebra çalışma tezgâhı.** Öğrencilerin `.ggb` dosyalarını yükle, rubrikle puanla, rapor al, dosyaları çözümle ve sürümleri karşılaştır. Kurulum yok, hesap yok: tek bir HTML dosyası, tarayıcıda çalışır.
 
-**Canlı site:** https://okingchaos.github.io/GeoGebra-At-lyem/
+**Canlı site:** https://okingchaos.github.io/GeoGebra-Atolyem/
 
 ![Ana ekran](docs/ekran-goruntuleri/01-ana-ekran.png)
 

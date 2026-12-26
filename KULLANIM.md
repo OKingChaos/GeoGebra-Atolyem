@@ -3,7 +3,7 @@
 ## 1. Siteyi aç
 https://okingchaos.github.io/GeoGebra-At-lyem/
 
-Üstte yedi sekme görürsün. Sağ üstteki düğmeyle açık ve koyu tema arasında geçebilirsin.
+Giriş ekranından öğretmen ya da öğrenci olarak girersin (demo hesaplar hazırdır) ya da **Hesapsız GeoGebra Analizi'ni aç** bağlantısıyla doğrudan analiz aracına geçersin. Analiz aracında beş sekme vardır. Sağ üstteki düğmeyle açık ve koyu tema arasında geçebilirsin.
 
 ![Ana ekran](docs/ekran-goruntuleri/01-ana-ekran.png)
 
@@ -31,8 +31,10 @@ Karta tıkla. Rubrik ölçütlerini, bulunan nesneleri ve notları görürsün. 
 ![Öğrenci penceresi](docs/ekran-goruntuleri/04-ogrenci-penceresi.png)
 ![Rapor menüsü](docs/ekran-goruntuleri/05-rapor-menusu.png)
 
-## 6. Sınıfları yönet
-![Sınıflar](docs/ekran-goruntuleri/06-siniflar.png)
+## 6. Sınıf listeleri
+Sınıf listeleri ve Kayıtlarım artık öğretmenin **Profilim** sayfasında (yan menüde "Sınıf listeleri" ve "Kayıtlarım").
+
+![Sınıf listeleri](docs/ekran-goruntuleri/06-siniflar.png)
 
 Liste biçimi: her satıra `numara Ad Soyad`.
 
@@ -62,6 +64,24 @@ Tek bir `.ggb` dosyası yükle. Dosyadaki nesneler, düğmeler, betikler ve yap�
 ## 11. Karanlık tema ve telefon
 ![Koyu tema](docs/ekran-goruntuleri/14-koyu-tema.png)
 ![Telefon](docs/ekran-goruntuleri/15-telefon.png)
+
+## 12. Sınıf platformu
+1. Giriş ekranında **Demo öğretmen olarak gir**.
+2. **Sınıflarım**'dan bir sınıfa gir. Sağdaki kutuya e-posta adreslerini yaz, **Davet gönder**'e bas. Kod yoktur.
+3. Aynı sayfadan **Duyuru** ya da **Haber** yaz. Yalnızca sen yazarsın, yalnızca o sınıfın öğrencileri görür.
+4. **Çıkış yap**, sonra **Demo öğrenci olarak gir**: üstte "Sınıf davetleri" kartı çıkar. **Onayla ve katıl**'a basınca öğrenci hemen sınıfta olur.
+
+![Giriş](docs/ekran-goruntuleri/16-giris-ekrani.png)
+![Öğretmen paneli](docs/ekran-goruntuleri/17-ogretmen-paneli.png)
+![Sınıf sayfası](docs/ekran-goruntuleri/18-sinif-sayfasi.png)
+
+## 13. Yapım dökümü ve öğretmen kodu
+Çalışmalar sekmesinde bir öğrenci kartına tıkla, **Yapım dökümü ve öğretmen kodu** bölümünü aç. Dört sıralama düğmesiyle (İnşa sırası, Bağımlılık, Nesne tipi, Katman) giriş çubuğuna yazılacak satırları gör. **Öğretmen kodunu kopyala**, **.js indir** ya da **Hazır .ggb indir**.
+
+Kodu kullanmak: temiz GeoGebra sayfasında Düğme aracıyla bir düğme çiz, Özellikler > Betik > Tıklanınca > JavaScript alanına yapıştır, düğmeye bas. Ayrıntı: [docs/rehber/ogretmen-araci.md](docs/rehber/ogretmen-araci.md)
+
+![Yapım dökümü](docs/ekran-goruntuleri/21-yapim-dokumu.png)
+![Araç çubuğu](docs/ekran-goruntuleri/22-ogretmen-arac-cubugu.png)
 
 ## Örnek dosyaları GeoGebra'da açma
 1. `ornek-dosyalar/one-cikan/` içinden bir `.ggb` indir.

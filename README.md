@@ -4,7 +4,7 @@
 
 ![GeoGebra Atölyem](docs/ekran-goruntuleri/sosyal-onizleme.png)
 
-**Canlı site:** https://okingchaos.github.io/GeoGebra-At-lyem/
+**Canlı site:** https://okingchaos.github.io/GeoGebra-Atolyem/
 
 ![Ana ekran](docs/ekran-goruntuleri/01-ana-ekran.png)
 
